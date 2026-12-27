@@ -225,3 +225,67 @@ fn changing_home_or_day_projection_invalidates_derived_totals() {
     f.params["homeDir"] = json!(other.home);
     assert_eq!(f.run().total_tokens(), 18);
 }
+
+#[test]
+fn roll_up_formats_epoch_timestamps_and_respects_timezone_boundaries() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE devin_usage_daily(day TEXT NOT NULL, model TEXT NOT NULL,
+         input_tokens INTEGER NOT NULL, cached_input_tokens INTEGER NOT NULL,
+         output_tokens INTEGER NOT NULL, message_count INTEGER NOT NULL,
+         PRIMARY KEY(day,model));
+         CREATE TEMP TABLE samples(row_id INTEGER, created_at INTEGER, model TEXT);
+         INSERT INTO samples VALUES(1,-1,'m'),(2,0,'m'),(3,79200,'m');",
+    )
+    .unwrap();
+    let window = UsageWindow::from_params(&json!({
+        "now":"1970-01-03T00:00:00Z","historyDays":90,"timezoneOffsetMinutes":120
+    }));
+    let mut statement = db
+        .prepare("SELECT row_id,created_at,model,1,0,0,0 FROM samples ORDER BY row_id")
+        .unwrap();
+    roll_up(&db, statement.query([]).unwrap(), &window).unwrap();
+    let days: Vec<(String, u64)> = db
+        .prepare("SELECT day,message_count FROM devin_usage_daily ORDER BY day")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    // The window starts on Jan 2 in its local projection: pre-boundary
+    // negative/zero instants are excluded, while 22:00 UTC crosses into Jan 2.
+    assert_eq!(days, [("1970-01-02".into(), 1)]);
+}
+
+#[test]
+fn roll_up_formats_i64_timestamp_extremes_without_truncating() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE devin_usage_daily(day TEXT NOT NULL, model TEXT NOT NULL,
+         input_tokens INTEGER NOT NULL, cached_input_tokens INTEGER NOT NULL,
+         output_tokens INTEGER NOT NULL, message_count INTEGER NOT NULL,
+         PRIMARY KEY(day,model));
+         CREATE TEMP TABLE samples(row_id INTEGER, created_at INTEGER, model TEXT);",
+    )
+    .unwrap();
+    for (row_id, at) in [(1, i64::MIN), (2, i64::MAX)] {
+        db.execute("INSERT INTO samples VALUES(?1,?2,'m')", params![row_id, at])
+            .unwrap();
+    }
+    let window = UsageWindow::from_params(&json!({
+        "now":"1970-01-03T00:00:00Z","historyDays":90,"timezoneOffsetMinutes":120
+    }));
+    let mut statement = db
+        .prepare("SELECT row_id,created_at,model,1,0,0,0 FROM samples ORDER BY row_id")
+        .unwrap();
+    let last = roll_up(&db, statement.query([]).unwrap(), &window).unwrap();
+    assert_eq!(last, Some(2));
+    let days: Vec<(String, u64)> = db
+        .prepare("SELECT day,message_count FROM devin_usage_daily ORDER BY day")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(days, [("2262-04-12".into(), 1)]);
+}

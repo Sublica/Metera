@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs, io,
+    io::Write,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -210,19 +211,24 @@ fn roll_up(tx: &Connection, mut rows: Rows<'_>, window: &UsageWindow) -> Result<
         let cached = tokens(4)?.saturating_add(tokens(5)?);
         let output = tokens(6)?;
         if (input | cached | output) != 0
-            && let Some(day) = row
-                .get::<_, Option<i64>>(1)?
-                .and_then(|at| window.date_key(&at.to_string()))
+            && let Some(at) = row.get::<_, Option<i64>>(1)?
         {
-            let model = row
-                .get::<_, Option<String>>(2)?
-                .filter(|m| !m.trim().is_empty())
-                .unwrap_or_else(|| UNATTRIBUTED_MODEL.into());
-            let counts = totals.entry((day, model)).or_default();
-            counts.input = counts.input.saturating_add(input);
-            counts.cached = counts.cached.saturating_add(cached);
-            counts.output = counts.output.saturating_add(output);
-            counts.messages += 1;
+            let mut bytes = [0_u8; 24];
+            let mut cursor = io::Cursor::new(&mut bytes[..]);
+            write!(&mut cursor, "{at}")?;
+            let len = cursor.position() as usize;
+            let timestamp = std::str::from_utf8(&bytes[..len])?;
+            if let Some(day) = window.date_key(timestamp) {
+                let model = row
+                    .get::<_, Option<String>>(2)?
+                    .filter(|m| !m.trim().is_empty())
+                    .unwrap_or_else(|| UNATTRIBUTED_MODEL.into());
+                let counts = totals.entry((day, model)).or_default();
+                counts.input = counts.input.saturating_add(input);
+                counts.cached = counts.cached.saturating_add(cached);
+                counts.output = counts.output.saturating_add(output);
+                counts.messages += 1;
+            }
         }
         n += 1;
         if n == BATCH {

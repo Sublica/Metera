@@ -123,7 +123,7 @@ impl UsageWindowProjection {
 #[derive(Clone, Debug, Default)]
 pub struct UsageIncrementalAuthority {
     cursors: BTreeMap<String, SourceCursor>,
-    rows: BTreeMap<(String, String, String), TokenDelta>,
+    rows: BTreeMap<String, BTreeMap<(String, String), TokenDelta>>,
 }
 
 impl UsageIncrementalAuthority {
@@ -144,32 +144,43 @@ impl UsageIncrementalAuthority {
                 }
             }
             _ => {
-                self.rows.retain(|(source, _, _), _| source != &key);
+                self.rows.remove(&key);
                 IncrementDecision::ReplaceSource
             }
         };
-        self.rows.insert(
-            (key.clone(), change.day.clone(), change.model.clone()),
-            change.delta,
-        );
-        let coverage_start = self
-            .cursors
-            .get(&key)
-            .map(|cursor| {
-                if cursor.coverage_start <= change.day {
-                    cursor.coverage_start.clone()
-                } else {
-                    change.day.clone()
-                }
-            })
-            .unwrap_or_else(|| change.day.clone());
+        if change.delta == TokenDelta::default() {
+            let remove_source = if let Some(rows) = self.rows.get_mut(&key) {
+                rows.remove(&(change.day.clone(), change.model.clone()));
+                rows.is_empty()
+            } else {
+                false
+            };
+            if remove_source {
+                self.rows.remove(&key);
+            }
+        } else {
+            self.rows
+                .entry(key.clone())
+                .or_default()
+                .insert((change.day.clone(), change.model.clone()), change.delta);
+        }
+        let (coverage_start, coverage_end) = match decision {
+            IncrementDecision::ReplaceSource => (change.day.clone(), change.day.clone()),
+            IncrementDecision::RecomputeChangedRange { .. } => {
+                let existing = self.cursors.get(&key).expect("valid cursor exists");
+                (
+                    existing.coverage_start.clone().min(change.day.clone()),
+                    existing.coverage_end.clone().max(change.day.clone()),
+                )
+            }
+        };
         self.cursors.insert(
             key,
             SourceCursor {
                 source_id: change.source_id,
                 watermark: change.observed_watermark,
                 coverage_start,
-                coverage_end: change.day,
+                coverage_end,
                 parser_revision: change.parser_revision,
             },
         );
@@ -180,11 +191,15 @@ impl UsageIncrementalAuthority {
     pub fn project_window(&self, window: &UsageWindow) -> UsageWindowProjection {
         let rows = self
             .rows
-            .iter()
-            .map(|((_, day, model), tokens)| DayModelRow {
-                day: day.clone(),
-                model: model.clone(),
-                tokens: *tokens,
+            .values()
+            .flat_map(|source_rows| {
+                source_rows
+                    .iter()
+                    .map(|((day, model), tokens)| DayModelRow {
+                        day: day.clone(),
+                        model: model.clone(),
+                        tokens: *tokens,
+                    })
             })
             .collect();
         UsageWindowProjection::from_rows(window, rows)
@@ -291,6 +306,44 @@ mod tests {
         let projection = authority.project_window(&window());
         assert_eq!(projection.cumulative.total_tokens, 10);
         assert_eq!(projection.rows.len(), 1);
+        assert_eq!(
+            authority
+                .cursor(&SourceId::synthetic("cursor", 1))
+                .unwrap()
+                .coverage_start,
+            "2026-07-15"
+        );
+    }
+
+    #[test]
+    fn replace_is_source_local_and_recompute_keeps_coverage_end() {
+        let mut authority = UsageIncrementalAuthority::new();
+        let a = SourceId::synthetic("agent", 1);
+        let b = SourceId::synthetic("agent", 2);
+        let change = |source_id, day: &str, watermark, valid| SourceChange {
+            source_id,
+            observed_watermark: watermark,
+            parser_revision: "v1".into(),
+            day: day.into(),
+            model: "m".into(),
+            delta: TokenDelta::from_explicit(2, 0, 1),
+            cursor_valid: valid,
+        };
+        authority.apply(change(a.clone(), "2026-07-10", 1, true));
+        authority.apply(change(a.clone(), "2026-07-20", 2, true));
+        authority.apply(change(b.clone(), "2026-07-12", 1, true));
+        authority.apply(change(a.clone(), "2026-07-15", 0, false));
+        assert_eq!(authority.cursor(&a).unwrap().coverage_start, "2026-07-15");
+        assert_eq!(authority.cursor(&a).unwrap().coverage_end, "2026-07-15");
+        assert_eq!(authority.cursor(&b).unwrap().coverage_start, "2026-07-12");
+        assert_eq!(
+            authority.project_window(&window()).cumulative.total_tokens,
+            6
+        );
+
+        authority.apply(change(a.clone(), "2026-07-11", 1, true));
+        assert_eq!(authority.cursor(&a).unwrap().coverage_start, "2026-07-11");
+        assert_eq!(authority.cursor(&a).unwrap().coverage_end, "2026-07-15");
     }
 
     #[test]
