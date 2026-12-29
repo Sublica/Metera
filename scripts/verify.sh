@@ -10,7 +10,9 @@ kernel=crates/metera-sdk/wasm/metera.wasm
     echo "the rebuilt kernel differs from the tracked $kernel; commit the rebuilt file" >&2
     exit 1
 }
-cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo clippy --locked --workspace --lib --bins --all-features -- -D warnings -D clippy::panic -D clippy::panic_in_result_fn -D clippy::let_underscore_must_use
+cargo clippy -p metera-wasm --target wasm32-unknown-unknown --all-features --locked -- -D warnings
 cargo test --workspace --locked
 (
     cd sdk/go

@@ -50,11 +50,13 @@ impl PrivateDir {
             .context("private state directory could not be inspected")?;
         ensure!(metadata.is_dir(), "private state path is not a directory");
         ensure!(
+            // SAFETY: geteuid takes no arguments or pointers.
             metadata.uid() == unsafe { libc::geteuid() },
             "private state directory is not owned by this user"
         );
         if metadata.mode() & 0o077 != 0 {
             ensure!(
+                // SAFETY: The directory File holds its descriptor open for this call.
                 unsafe { libc::fchmod(file.as_raw_fd(), 0o700) } == 0,
                 "private permissions could not be applied to the store directory"
             );
@@ -66,7 +68,9 @@ impl PrivateDir {
     fn leaf_metadata(&self, leaf: &Path) -> Result<Option<LeafStat>> {
         use std::os::unix::io::AsRawFd;
         let name = c_path(leaf)?;
+        // SAFETY: stat is a C record of scalar fields initialized for fstatat output.
         let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+        // SAFETY: The directory and NUL-terminated leaf live through the call; stat is writable and read only on success.
         let rc = unsafe {
             libc::fstatat(
                 self.0.as_raw_fd(),
@@ -99,6 +103,7 @@ impl PrivateDir {
     /// Open one leaf for reading, following no link (`O_NOFOLLOW`).
     fn open_read(&self, leaf: &Path) -> Result<std::fs::File> {
         use std::os::unix::io::{AsRawFd, FromRawFd};
+        // SAFETY: The directory and leaf CString remain alive through openat. No mode argument is needed without O_CREAT.
         let raw = unsafe {
             libc::openat(
                 self.0.as_raw_fd(),
@@ -110,6 +115,7 @@ impl PrivateDir {
             return Err(std::io::Error::last_os_error())
                 .context("private state file could not be opened");
         }
+        // SAFETY: openat succeeded and ownership of the fresh descriptor transfers exactly once.
         Ok(unsafe { std::fs::File::from_raw_fd(raw) })
     }
 
@@ -117,6 +123,7 @@ impl PrivateDir {
     /// from creation (`0o600`), following no link.
     fn create_exclusive(&self, leaf: &Path) -> Result<std::fs::File> {
         use std::os::unix::io::{AsRawFd, FromRawFd};
+        // SAFETY: The parent stays open, the CString lives through openat, and O_CREAT has a promoted mode argument.
         let raw = unsafe {
             libc::openat(
                 self.0.as_raw_fd(),
@@ -129,12 +136,14 @@ impl PrivateDir {
             return Err(std::io::Error::last_os_error())
                 .context("private state temporary file could not be created");
         }
+        // SAFETY: The exclusively opened descriptor is nonnegative and has no other owner.
         Ok(unsafe { std::fs::File::from_raw_fd(raw) })
     }
 
     /// Atomically replace `to` with `from`, both inside this directory.
     fn rename(&self, from: &Path, to: &Path) -> Result<()> {
         use std::os::unix::io::AsRawFd;
+        // SAFETY: Both CStrings and the shared parent descriptor outlive the atomic rename.
         let rc = unsafe {
             libc::renameat(
                 self.0.as_raw_fd(),
@@ -154,6 +163,7 @@ impl PrivateDir {
     fn unlink(&self, leaf: &Path) {
         use std::os::unix::io::AsRawFd;
         if let Ok(name) = c_path(leaf) {
+            // SAFETY: The parent File and the leaf CString remain live for unlinkat.
             let _ = unsafe { libc::unlinkat(self.0.as_raw_fd(), name.as_ptr(), 0) };
         }
     }
@@ -173,6 +183,7 @@ struct LeafStat {
 #[cfg(unix)]
 fn open_dir(path: &Path) -> Result<std::fs::File> {
     use std::os::unix::io::FromRawFd;
+    // SAFETY: The CString lives through open; flags do not request creation.
     let raw = unsafe {
         libc::open(
             c_path(path)?.as_ptr(),
@@ -183,6 +194,7 @@ fn open_dir(path: &Path) -> Result<std::fs::File> {
         return Err(std::io::Error::last_os_error())
             .context("private state directory could not be opened");
     }
+    // SAFETY: The nonnegative descriptor from open is uniquely transferred to File.
     Ok(unsafe { std::fs::File::from_raw_fd(raw) })
 }
 
@@ -290,6 +302,7 @@ pub fn ensure_private_dir(path: &Path) -> Result<()> {
                 "private state path is not a real directory"
             ),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // SAFETY: The path CString outlives the mkdir call.
                 let rc = unsafe { libc::mkdir(c_path(path)?.as_ptr(), 0o700) };
                 if rc != 0 {
                     let error = std::io::Error::last_os_error();
@@ -520,6 +533,7 @@ pub fn read_private_text_bounded(path: &Path, max_bytes: usize) -> Result<Option
             // could hold a writable descriptor opened before the directory
             // was hardened, and no directory mode revokes a live handle.
             ensure!(
+                // SAFETY: geteuid requires no pointers or process state from the caller.
                 opened.uid() == unsafe { libc::geteuid() },
                 "private state file is not owned by this user"
             );
@@ -537,7 +551,7 @@ pub fn read_private_text_bounded(path: &Path, max_bytes: usize) -> Result<Option
             );
         }
         let mut text = String::new();
-        file.take(max_bytes as u64 + 1)
+        file.take(u64::try_from(max_bytes)?.saturating_add(1))
             .read_to_string(&mut text)
             .with_context(|| format!("private state file {} could not be read", path.display()))?;
         ensure!(
@@ -569,7 +583,7 @@ pub fn read_private_text_bounded(path: &Path, max_bytes: usize) -> Result<Option
             format!("private state file {} could not be opened", path.display())
         })?;
         let mut text = String::new();
-        file.take(max_bytes as u64 + 1)
+        file.take(u64::try_from(max_bytes)?.saturating_add(1))
             .read_to_string(&mut text)
             .with_context(|| format!("private state file {} could not be read", path.display()))?;
         ensure!(
@@ -679,6 +693,10 @@ mod tests {
             Some("1234")
         );
 
+        assert_eq!(
+            read_private_text_bounded(&path, usize::MAX).unwrap(),
+            read_private_text_bounded(&path, 4).unwrap()
+        );
         let error = read_private_text_bounded(&path, 3).unwrap_err();
         assert!(error.to_string().contains("exceeds its bounded size"));
         assert!(

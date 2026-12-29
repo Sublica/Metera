@@ -161,10 +161,18 @@ impl GatewayUsageRecorder {
     }
 
     fn with_interval(path: PathBuf, flush_interval: Duration) -> Result<Self> {
-        let document = read_private_text_bounded(&path, MAX_USAGE_BYTES)?
-            .and_then(|text| serde_json::from_str::<UsageDocument>(&text).ok())
-            .filter(|document| document.schema_version == SCHEMA)
-            .unwrap_or_default();
+        let document = match read_private_text_bounded(&path, MAX_USAGE_BYTES)? {
+            None => UsageDocument::default(),
+            Some(text) => {
+                let stored: UsageDocument = serde_json::from_str(&text)
+                    .map_err(|_| anyhow::anyhow!("gateway_usage_invalid"))?;
+                if stored.schema_version == SCHEMA {
+                    stored
+                } else {
+                    UsageDocument::default()
+                }
+            }
+        };
         Ok(Self {
             path,
             flush_interval,
@@ -247,8 +255,10 @@ impl GatewayUsageRecorder {
         }
         state.dirty = true;
         state.revision = state.revision.wrapping_add(1);
-        if state.last_attempt.elapsed() >= self.flush_interval {
-            let _ = write_if_dirty(&self.path, &mut state, Instant::now());
+        if state.last_attempt.elapsed() >= self.flush_interval
+            && write_if_dirty(&self.path, &mut state, Instant::now()).is_err()
+        {
+            report_failure(b"gateway_usage_periodic_flush_failed\n");
         }
     }
 
@@ -303,9 +313,16 @@ impl GatewayUsageRecorder {
     }
 }
 
+// Never include a state path or panic on a broken diagnostic stream.
+fn report_failure(message: &'static [u8]) {
+    let _stderr_closed = std::io::Write::write_all(&mut std::io::stderr(), message).is_err();
+}
+
 impl Drop for GatewayUsageRecorder {
     fn drop(&mut self) {
-        let _ = self.flush();
+        if self.flush().is_err() {
+            report_failure(b"gateway_usage_final_flush_failed\n");
+        }
     }
 }
 
@@ -394,6 +411,35 @@ mod tests {
             Some("deepseek-chat")
         );
         assert!(gateway_model(br#"{"model":"bad model"}"#).is_none());
+    }
+
+    #[test]
+    fn malformed_counters_survive_open_and_legacy_documents_still_load() {
+        let (root, rec) = recorder("validation");
+        drop(rec);
+        let path = root.join("usage.json");
+        for bad in [
+            "{",
+            r#"{"schemaVersion":"metera.llm-gateway-usage.v1","days":null}"#,
+        ] {
+            atomic_write_private_text_bounded(&path, bad, MAX_USAGE_BYTES).unwrap();
+            assert!(GatewayUsageRecorder::open(path.clone()).is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), bad);
+        }
+        atomic_write_private_text_bounded(
+            &path,
+            r#"{"schemaVersion":"legacy","days":{}}"#,
+            MAX_USAGE_BYTES,
+        )
+        .unwrap();
+        assert!(
+            GatewayUsageRecorder::open(path)
+                .unwrap()
+                .document()
+                .days
+                .is_empty()
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -46,7 +46,7 @@
 
 use acativa::usage_ledger::LedgerResult;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
+
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use token_usage_detector::metrics as general;
 use token_usage_detector::usage::ExactNumber;
@@ -351,15 +351,18 @@ fn series(out: &mut String, name: &str, labels: &[(&str, &str)], value: &str) {
         if index > 0 {
             out.push(',');
         }
-        let _ = write!(out, "{key}=\"{}\"", escape_label(label));
+        out.push_str(&format!("{key}=\"{}\"", escape_label(label)));
     }
-    let _ = writeln!(out, "}} {value}");
+    out.push_str(&format!("}} {value}"));
+    out.push('\n');
 }
 
 /// One family's `# HELP` and `# TYPE` header pair.
 fn header(out: &mut String, name: &str, help: &str, kind: &str) {
-    let _ = writeln!(out, "# HELP {name} {help}");
-    let _ = writeln!(out, "# TYPE {name} {kind}");
+    out.push_str(&format!("# HELP {name} {help}"));
+    out.push('\n');
+    out.push_str(&format!("# TYPE {name} {kind}"));
+    out.push('\n');
 }
 
 /// The gateway request counters, per day and calling agent or model.

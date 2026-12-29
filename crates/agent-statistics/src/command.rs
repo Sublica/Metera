@@ -130,7 +130,7 @@ pub fn report(params: &Value) -> Result<Value> {
     // facts earlier runs settled. A store this client cannot open is reported
     // as unavailable below, which is the documented answer for an unreadable
     // store, so the failed install is not fatal here.
-    let _ = crate::source_host::install(params);
+    let installation = crate::source_host::install(params);
     let state_root = text_param(params, &["stateRoot"]).filter(|root| !root.trim().is_empty());
     let registry = model_registry_snapshot(state_root.as_deref().map(Path::new));
     let agent_filter =
@@ -142,9 +142,11 @@ pub fn report(params: &Value) -> Result<Value> {
     // What the base ledger holds right now: the facts the scans settled and the
     // obligations the workflow ledger still leaves open. A store this client
     // cannot read is reported as unavailable rather than as an empty ledger.
-    let metering = crate::source_host::held_metering(params).unwrap_or_else(
-        |_| json!({"journal": crate::source_host::USAGE_JOURNAL_SCHEMA, "available": false}),
-    );
+    let metering = installation
+        .and_then(|()| crate::source_host::held_metering(params))
+        .unwrap_or_else(
+            |_| json!({"journal": crate::source_host::USAGE_JOURNAL_SCHEMA, "available": false}),
+        );
     Ok(json!({
         "ok": true,
         "schemaVersion": AGENT_USAGE_SCHEMA_VERSION,

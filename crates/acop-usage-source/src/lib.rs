@@ -212,7 +212,9 @@ impl ReadCheckpoint {
     pub fn digest_hex(&self) -> String {
         let mut text = String::with_capacity(64);
         for byte in self.prefix_digest {
-            let _ = std::fmt::Write::write_fmt(&mut text, format_args!("{byte:02x}"));
+            const HEX: &[u8; 16] = b"0123456789abcdef";
+            text.push(char::from(HEX[usize::from(byte >> 4)]));
+            text.push(char::from(HEX[usize::from(byte & 15)]));
         }
         text
     }

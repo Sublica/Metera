@@ -11,3 +11,6 @@ description = "Detects token usage from conversation, session and stream records
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+
+[lints]
+workspace = true

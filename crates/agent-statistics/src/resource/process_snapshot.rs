@@ -147,14 +147,28 @@ fn sample_ps(
     snapshots
 }
 
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn oversized_pid_is_not_truncated() {
+    assert_eq!(
+        macos_rusage_disk_bytes(i64::from(i32::MAX) + 1),
+        (None, None)
+    );
+}
 #[cfg(target_os = "macos")]
 fn macos_rusage_disk_bytes(pid: i64) -> (Option<u64>, Option<u64>) {
+    let Ok(pid) = libc::c_int::try_from(pid) else {
+        return (None, None);
+    };
+    if pid <= 0 {
+        return (None, None);
+    }
     const RUSAGE_INFO_V4: i32 = 4;
     // SAFETY: rusage_info_v4 contains integer counters and a byte array only.
     let mut info = unsafe { std::mem::zeroed::<libc::rusage_info_v4>() };
     let buffer = (&mut info as *mut libc::rusage_info_v4).cast::<libc::rusage_info_t>();
     // SAFETY: the output buffer's layout corresponds to the requested V4 flavor.
-    let result = unsafe { libc::proc_pid_rusage(pid as libc::c_int, RUSAGE_INFO_V4, buffer) };
+    let result = unsafe { libc::proc_pid_rusage(pid, RUSAGE_INFO_V4, buffer) };
     if result != 0 {
         return (None, None);
     }

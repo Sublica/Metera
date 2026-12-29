@@ -91,13 +91,13 @@ impl Kernel {
         })()
         .is_some();
         if !write_ok {
-            let _ = self.release.call(&mut self.store, in_ptr);
+            self.release.call(&mut self.store, in_ptr)?;
             return Err(Error::Buffer);
         }
         let packed = match self.call.call(&mut self.store, (in_ptr, len)) {
             Ok(packed) => packed,
             Err(error) => {
-                let _ = self.release.call(&mut self.store, in_ptr);
+                self.release.call(&mut self.store, in_ptr)?;
                 return Err(error.into());
             }
         };
@@ -114,9 +114,8 @@ impl Kernel {
                 .get(start..end)
                 .map(<[u8]>::to_vec)
         })();
-        let released = self.release.call(&mut self.store, out_ptr);
+        self.release.call(&mut self.store, out_ptr)?;
         let output = output.ok_or(Error::Buffer)?;
-        released?;
         Ok(output)
     }
 

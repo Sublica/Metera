@@ -32,7 +32,7 @@ use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::cell::Cell;
-use std::fmt::Write as _;
+
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use token_usage_detector::UsageFailure;
 use token_usage_detector::binding::{
@@ -1840,10 +1840,7 @@ fn content_digest(observation: &UsageObservation) -> LedgerResult<String> {
     .map_err(|_| LedgerError::refused(STAGE, "usage_journal_event_unencodable"))?;
     let mut hasher = Sha256::new();
     hasher.update(&encoded);
-    let mut digest = String::with_capacity(64);
-    for byte in hasher.finalize() {
-        let _ = write!(digest, "{byte:02x}");
-    }
+    let digest = format!("{:x}", hasher.finalize());
     Ok(digest)
 }
 
