@@ -21,7 +21,7 @@ accounting lives in the statistics consumer below.
 
 `metera-sdk`, `acop-usage-source` (and therefore `agent-statistics`'
 transcript collection) depend on `acop` and `acop-usage-core`
-(`Unka-Malloc/Agent-Context-Operators`) as crates.io releases; no sibling
+(`Sublica/Agent-Context-Operators`) as crates.io releases; no sibling
 checkout is needed.
 
 ## Verify

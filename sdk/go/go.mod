@@ -1,4 +1,4 @@
-module github.com/Unka-Malloc/Metera/sdk/go
+module github.com/Sublica/Metera/sdk/go
 
 go 1.25.0
 

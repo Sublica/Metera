@@ -14,7 +14,7 @@ members = [
 edition = "2024"
 rust-version = "1.95.0"
 license = "Apache-2.0"
-repository = "https://github.com/Unka-Malloc/Metera"
+repository = "https://github.com/Sublica/Metera"
 readme = "README.md"
 
 [workspace.dependencies]

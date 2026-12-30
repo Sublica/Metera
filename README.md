@@ -98,7 +98,7 @@ pinned linux/amd64 Docker image and must match the tracked
 Docker (with amd64 emulation on ARM hosts).
 
 Every dependency, including `acop` and `acop-usage-core` from
-[Agent-Context-Operators](https://github.com/Unka-Malloc/Agent-Context-Operators),
+[Agent-Context-Operators](https://github.com/Sublica/Agent-Context-Operators),
 resolves from crates.io; a fresh clone builds on its own.
 
 ## License
