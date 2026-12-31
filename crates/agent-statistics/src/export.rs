@@ -1,5 +1,5 @@
-//! Prometheus/OpenMetrics exposition of what the journal and the gateway
-//! counters retain.
+//! Prometheus 0.0.4 text exposition of what the journal and gateway counters
+//! retain.
 //!
 //! The host mounts the scrape route; this module is the read-only projection
 //! underneath it: retained facts and a gateway document in, exposition text
@@ -73,7 +73,8 @@ const FOLDED_LABEL: &str = "Other";
 
 /// The exposition text for the retained facts and the request counters:
 /// `# HELP`/`# TYPE` headers, escaped label values, sorted series, and the
-/// OpenMetrics `# EOF` terminator. Deterministic for the same inputs.
+/// trailing `# EOF` end-of-document comment. Deterministic for the same
+/// inputs.
 pub fn exposition(facts: &[MeteringFact], gateway: Option<&UsageDocument>) -> String {
     let mut projection = FactProjection::default();
     projection.scan(facts, usize::MAX);
@@ -121,7 +122,7 @@ pub fn render(host: &UsageSourceHost, gateway: Option<&UsageDocument>) -> Ledger
     Ok(out)
 }
 
-/// The truncation marker plus the OpenMetrics terminator.
+/// The truncation marker plus the end-of-document comment.
 fn terminator(truncated: bool) -> String {
     let mut out = String::new();
     if truncated {
@@ -330,7 +331,7 @@ fn observed_instant(observed_at: &str) -> i128 {
 
 /// Escape one label value for the exposition format: backslash, quote and
 /// newline are the only characters the grammar cannot carry.
-fn escape_label(value: &str) -> String {
+pub(crate) fn escape_label(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
         match character {
@@ -344,7 +345,7 @@ fn escape_label(value: &str) -> String {
 }
 
 /// One `name{labels} value` line; labels arrive already sorted.
-fn series(out: &mut String, name: &str, labels: &[(&str, &str)], value: &str) {
+pub(crate) fn series(out: &mut String, name: &str, labels: &[(&str, &str)], value: &str) {
     out.push_str(name);
     out.push('{');
     for (index, (key, label)) in labels.iter().enumerate() {
@@ -358,7 +359,7 @@ fn series(out: &mut String, name: &str, labels: &[(&str, &str)], value: &str) {
 }
 
 /// One family's `# HELP` and `# TYPE` header pair.
-fn header(out: &mut String, name: &str, help: &str, kind: &str) {
+pub(crate) fn header(out: &mut String, name: &str, help: &str, kind: &str) {
     out.push_str(&format!("# HELP {name} {help}"));
     out.push('\n');
     out.push_str(&format!("# TYPE {name} {kind}"));

@@ -4,7 +4,10 @@
 //! usage reporting: the usage journal, the incremental projection, windowing,
 //! attribution, retained-report persistence, the usage-source host composition,
 //! model-identity projection and private request counters. [`resource`] samples
-//! selected processes; [`devin_usage`] projects a local SQLite session store.
+//! selected processes without writing their stores; [`devin_usage`] projects a
+//! local SQLite session store; [`probe`] is the unidirectional read-only
+//! snapshot surface upstream components pull through, and [`metrics_endpoint`]
+//! serves read-only Prometheus 0.0.4 scrapes.
 //! Product knowledge — which agents carry usage capability and how one agent's
 //! history reads — arrives through the installed [`host::StatisticsHost`] port;
 //! the host may delegate local measurement to these collectors.
@@ -23,8 +26,10 @@ pub mod gateway;
 pub mod host;
 pub mod incremental;
 pub mod journal;
+pub mod metrics_endpoint;
 pub mod normalize;
 pub mod persistence;
+pub mod probe;
 pub mod resource;
 pub mod source_host;
 pub mod trace;

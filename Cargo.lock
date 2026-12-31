@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "acativa"
-version = "0.2.1"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87a5c4d8a1e0f200cde33d58cfb201d98df894da5d95e22fd62377984a7f19b1"
+checksum = "fdc8134108e984a95d7ada6a4b041feccf67f33c9dfef51ce9ffd132e2b3b669"
 dependencies = [
  "anyhow",
  "flate2",
