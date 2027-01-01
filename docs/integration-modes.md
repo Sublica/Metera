@@ -11,31 +11,24 @@ usage journal, aggregation and retained reports.
 [dependencies]
 token-usage-detector = "0.3"   # records → bound usage observations
 balance-detector = "0.3"       # provider responses → bound balance facts
-agent-statistics = "0.4"       # usage journal, aggregation and retained reports
+agent-statistics = "0.5"       # usage journal, aggregation and retained reports
 ```
 
-`agent-statistics` 0.4.0 is the first release with the measured-transport,
-trace-attribution and open-label-dimension API described below; the 0.3.0
-crate on crates.io predates it. `acop-usage-source` 0.2.0 adds the resumable
-`ReadCheckpoint`, and `collection-store` 0.2.0 adds the keyed
-`write_collection_upserting_items` that `agent-statistics` 0.4.0 consumes, so
-both also need releases. `metera-sdk` 0.2.0 is a feature release: it adds
-the `attribution`, `dimensions` and `window` host surface, so the published
-0.1.0 content cannot absorb it. A published version is immutable, so publish
-each requirement before the crate that names it:
+### Upgrading older integrations
 
-1. `token-usage-detector` 0.3.0
-2. `metera-sdk` 0.2.0
-3. `acop-usage-source` 0.2.0
-4. `collection-store` 0.2.0
-5. `balance-detector` 0.3.0
-6. `agent-statistics` 0.4.0
+If you used a 0.1 detector or `agent-statistics` 0.1.1, upgrade the
+detectors to 0.3 and `agent-statistics` to 0.5.
+Supply product-specific data through `StatisticsHost` and bind observations
+through `SourceBinding`. Applications that depend directly on
+`acop-usage-source` should use the 0.3 series.
 
-`metera-sdk` 0.2.0 names `token-usage-detector` 0.3.0; `acop-usage-source`
-0.2.0 names `metera-sdk` 0.2.0 and `token-usage-detector` 0.3.0;
-`balance-detector` 0.3.0 names `token-usage-detector` 0.3.0; and
-`agent-statistics` 0.4.0 names all four, so the numbered order resolves every
-requirement from crates.io without patching.
+For the Rust host, use `metera-sdk` 0.3.1 or a compatible patch. Earlier
+SDK releases pinned the withdrawn `wasmi` 2.0.0. If you pinned the SDK
+to `=0.3.0`, change the requirement to `"0.3.1"` first. Update the
+existing lockfile with `cargo update -p metera-sdk@0.3.0` and check the
+result with `cargo tree -i wasmi`. If a second SDK version remains, use
+`cargo tree -i metera-sdk@<version>` to identify the dependent that
+still requires it. Rebuild and run the host tests before deployment.
 
 `collection-store` is the storage primitive underneath `agent-statistics`; depend
 on it directly only when the host also needs bounded collection documents.
