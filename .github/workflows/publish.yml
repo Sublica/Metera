@@ -9,6 +9,10 @@ on:
         description: Existing crate release tag
         required: true
         type: string
+      check_only:
+        description: Verify the tag, package and crates.io authentication without uploading
+        type: boolean
+        default: true
 
 permissions: {}
 
@@ -66,6 +70,7 @@ jobs:
 
   publish:
     needs: [verify, msrv-detector]
+    if: github.event_name == 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -91,6 +96,7 @@ jobs:
         working-directory: ${{ runner.temp }}/publish
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
+          PUSH_SHA: ${{ github.event_name == 'push' && github.sha || '' }}
           VERIFIED_SHA: ${{ needs.verify.outputs.sha }}
           MSRV_SHA: ${{ needs.msrv-detector.outputs.sha }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -105,10 +111,11 @@ jobs:
           test "$sha" = "$(git -C "$repo" rev-parse "refs/tags/$TAG^{commit}")"
           test "$sha" = "$VERIFIED_SHA"
           test "$sha" = "$MSRV_SHA"
+          if [[ -n "$PUSH_SHA" ]]; then test "$sha" = "$PUSH_SHA"; fi
           git -C "$repo" merge-base --is-ancestor "$sha" "refs/remotes/origin/$DEFAULT_BRANCH"
           crate="${TAG%-v*}"
           version="${TAG##*-v}"
-          actual="$(cargo metadata --no-deps --format-version 1 --manifest-path "$repo/Cargo.toml" | jq -r --arg c "$crate" '.packages[] | select(.name == $c) | .version')"
+          actual="$(cargo metadata --no-deps --format-version 1 --manifest-path "$repo/Cargo.toml" | jq -er --arg c "$crate" '.packages[] | select(.name == $c and .publish != []) | .version')"
           if [ "$actual" != "$version" ]; then
             echo "::error::tag $TAG does not match workspace crate $crate ($actual)"
             exit 1
@@ -116,7 +123,12 @@ jobs:
           echo "name=$crate" >> "$GITHUB_OUTPUT"
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
+      - name: Confirm crates.io authentication
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: test -n "$CARGO_REGISTRY_TOKEN"
       - name: Publish
+        if: github.event_name == 'push' || !inputs.check_only
         working-directory: ${{ runner.temp }}/publish
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
